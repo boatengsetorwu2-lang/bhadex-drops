@@ -1,0 +1,10 @@
+name = "bhadex-drops-api"
+main = "src/index.js"
+compatibility_date = "2026-12-31"
+
+# After creating a D1 database in Cloudflare, replace the placeholders below
+# and rename this file to wrangler.toml. Do not commit secrets here.
+# [[d1_databases]]
+# binding = "DB"
+# database_name = "bhadex-drops-db"
+# database_id = "YOUR_D1_DATABASE_ID"
