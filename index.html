@@ -60,11 +60,36 @@
 
     <section class="discover section-wrap" id="discover">
       <div class="section-heading"><div><p class="eyebrow">THE BHADEX EDIT</p><h2>Worth discovering.</h2></div><p class="coming-label"><span></span> COLLECTION IN THE WORKS</p></div>
-      <div class="product-preview">
-        <div class="preview-symbol">✳</div>
-        <div><h3>Our first collection is on its way.</h3><p>We're preparing product selections and checking supplier details before anything goes live.</p></div>
-        <span class="preview-tag">COMING SOON</span>
+      <div class="catalogue-tools">
+        <label class="catalogue-search"><span aria-hidden="true">⌕</span><input id="productSearch" type="search" placeholder="Search the preview collection..." aria-label="Search preview products"></label>
+        <div class="catalogue-filters" role="group" aria-label="Filter preview products">
+          <button class="filter-chip active" type="button" data-filter="all" aria-pressed="true">All finds</button>
+          <button class="filter-chip" type="button" data-filter="tech" aria-pressed="false">Tech</button>
+          <button class="filter-chip" type="button" data-filter="fashion" aria-pressed="false">Fashion</button>
+          <button class="filter-chip" type="button" data-filter="home" aria-pressed="false">Home</button>
+          <button class="filter-chip" type="button" data-filter="beauty" aria-pressed="false">Beauty</button>
+        </div>
       </div>
+      <div class="product-grid" id="productGrid">
+        <article class="product-card" data-category="tech" data-name="wireless audio earbuds">
+          <div class="product-image"><img src="https://images.unsplash.com/photo-1606220945770-b5b6c2c55bf1?auto=format&fit=crop&w=900&q=85" alt="Wireless earbuds" loading="lazy"><span>TECH & GADGETS</span></div>
+          <div class="product-info"><h3>Wireless audio</h3><p>Everyday listening essentials</p><small>ILLUSTRATIVE PREVIEW</small></div>
+        </article>
+        <article class="product-card" data-category="fashion" data-name="everyday bag accessories">
+          <div class="product-image"><img src="https://images.unsplash.com/photo-1584917865442-de89df76afd3?auto=format&fit=crop&w=900&q=85" alt="Everyday fashion bag" loading="lazy"><span>FASHION</span></div>
+          <div class="product-info"><h3>Everyday carry</h3><p>Accessories for your daily routine</p><small>ILLUSTRATIVE PREVIEW</small></div>
+        </article>
+        <article class="product-card" data-category="home" data-name="modern home lighting decor">
+          <div class="product-image"><img src="https://images.unsplash.com/photo-1507473885765-e6ed057f782c?auto=format&fit=crop&w=900&q=85" alt="Modern home lamp" loading="lazy"><span>HOME & LIVING</span></div>
+          <div class="product-info"><h3>Home details</h3><p>Small touches for your space</p><small>ILLUSTRATIVE PREVIEW</small></div>
+        </article>
+        <article class="product-card" data-category="beauty" data-name="beauty skincare essentials">
+          <div class="product-image"><img src="https://images.unsplash.com/photo-1608248543803-ba4f8c70ae0b?auto=format&fit=crop&w=900&q=85" alt="Beauty and skincare products" loading="lazy"><span>BEAUTY & LIFESTYLE</span></div>
+          <div class="product-info"><h3>Daily care</h3><p>Personal-care inspiration</p><small>ILLUSTRATIVE PREVIEW</small></div>
+        </article>
+      </div>
+      <p class="catalogue-note" id="catalogueNote" aria-live="polite">These are visual examples, not confirmed products for sale. Supplier, price and delivery checks come before launch.</p>
+      <p class="catalogue-empty" id="catalogueEmpty" hidden>No preview items match that search.</p>
     </section>
 
     <section class="how-section" id="about">
