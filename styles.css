@@ -17,3 +17,29 @@
 .preview-symbol{background:#ffe2e5;color:#d32335}
 .preview-tag{border-color:#f0c7cc;color:#c7192d}
 @media(max-width:800px){.category-card{height:260px}}
+
+
+/* BHADEX DROPS interactive preview catalogue */
+.catalogue-tools{display:flex;align-items:center;justify-content:space-between;gap:20px;margin:0 0 22px}
+.catalogue-search{display:flex;align-items:center;gap:10px;min-width:250px;max-width:340px;width:100%;border:1px solid #e9dfe0;padding:0 14px;height:45px;background:#fff}
+.catalogue-search span{font-size:24px;color:#c7192d}
+.catalogue-search input{width:100%;border:0;outline:0;font:12px "Space Grotesk",sans-serif;color:var(--ink);background:transparent}
+.catalogue-filters{display:flex;gap:7px;flex-wrap:wrap}
+.filter-chip{border:1px solid #eadcde;background:#fff;color:#666;padding:10px 13px;font:600 10px "Space Grotesk",sans-serif;cursor:pointer;transition:.2s}
+.filter-chip:hover,.filter-chip.active{background:#c7192d;border-color:#c7192d;color:#fff}
+.product-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}
+.product-card{min-width:0;border:1px solid #f0e8e8;background:#fff;transition:transform .2s,border-color .2s}
+.product-card:hover{transform:translateY(-4px);border-color:#e8b9bf}
+.product-card[hidden]{display:none}
+.product-image{height:230px;position:relative;overflow:hidden;background:#fff2f3}
+.product-image img{width:100%;height:100%;object-fit:cover;display:block;transition:transform .5s}
+.product-card:hover .product-image img{transform:scale(1.05)}
+.product-image span{position:absolute;left:12px;top:12px;background:#fff;color:#bd1729;padding:7px 9px;font-size:8px;font-weight:700;letter-spacing:.1em}
+.product-info{padding:17px 15px 15px}
+.product-info h3{font:700 15px Syne,sans-serif;margin:0 0 6px}
+.product-info p{font-size:10px;color:#747b75;margin:0 0 14px}
+.product-info small{font-size:8px;letter-spacing:.12em;color:#c7192d;font-weight:700}
+.catalogue-note{font-size:10px;line-height:1.7;color:#818781;margin:18px 0 0}
+.catalogue-empty{padding:30px;text-align:center;color:#777;background:#fff7f7;font-size:12px}
+@media(max-width:850px){.catalogue-tools{align-items:flex-start;flex-direction:column}.catalogue-filters{gap:6px}.product-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.product-image{height:210px}}
+@media(max-width:430px){.catalogue-search{max-width:none}.filter-chip{padding:9px 10px;font-size:9px}.product-grid{gap:9px}.product-image{height:160px}.product-info{padding:13px 11px}.product-info h3{font-size:13px}}
