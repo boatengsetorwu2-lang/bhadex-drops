@@ -7,7 +7,6 @@ export default {
     }
 
     if (request.method === "GET" && url.pathname === "/api/products") {
-      // Products remain empty until supplier data, stock, shipping and prices are verified.
       return json({ products: [], message: "The catalogue is being prepared." });
     }
 
@@ -16,7 +15,6 @@ export default {
         return json({ error: "Method not allowed" }, 405);
       }
 
-      // Keep this diagnostic route private with a separate Cloudflare secret.
       const adminSecret = env.CJ_ADMIN_SECRET;
       if (!adminSecret) {
         return json({ error: "CJ connection test is not configured." }, 503);
@@ -55,13 +53,12 @@ export default {
           }, 502);
         }
 
-        // Never return the access token or refresh token to the caller.
         return json({
           ok: true,
           provider: "CJdropshipping",
           authenticated: true,
           accessTokenExpiryDate: tokenData.accessTokenExpiryDate || null,
-          message: "CJ authentication succeeded. Token storage is the next setup step."
+          message: "CJ authentication succeeded. Secure token storage is the next setup step."
         });
       } catch {
         return json({
