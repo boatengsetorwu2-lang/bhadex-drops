@@ -1,3 +1,8 @@
 name = "bhadex-drops"
 main = "src/index.js"
 compatibility_date = "2026-12-31"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "bhadex-drops-db"
+database_id = "f4154e6d-7844-4edf-8b1e-ae80ea1ab460"
