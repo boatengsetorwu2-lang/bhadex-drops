@@ -1,6 +1,6 @@
 export async function handleCatalogue(request, env, url) {
   const path = url.pathname;
-  const read = path === "/api/admin/cj/search" || path === "/api/admin/products";
+  const read = path === "/api/admin/cj/search" || path === "/api/admin/cj/product" || path === "/api/admin/products";
   if ((read && request.method !== "GET") || (!read && request.method !== "POST")) {
     return reply({ error: "Method not allowed" }, 405);
   }
@@ -40,6 +40,43 @@ export async function handleCatalogue(request, env, url) {
           sku: String(item.sku || item.productSku || ""),
           supplierPrice: item.sellPrice || item.totalPrice || item.price || null
         }))
+      });
+    }
+
+    if (path === "/api/admin/cj/product") {
+      const pid = (url.searchParams.get("pid") || "").trim().slice(0, 200);
+      if (!pid) return reply({ error: "CJ product ID is required." }, 400);
+      const token = await accessToken(env);
+      const endpoint = new URL("https://developers.cjdropshipping.com/api2.0/v1/product/query");
+      endpoint.searchParams.set("pid", pid);
+      const response = await fetch(endpoint, { headers: { "CJ-Access-Token": token } });
+      const payload = await response.json();
+      if (!response.ok || ![0, 200].includes(Number(payload.code)) || !payload.data) {
+        return reply({ ok: false, error: "CJ product details could not be retrieved.", cjCode: payload.code || null }, 502);
+      }
+      const product = payload.data;
+      return reply({
+        ok: true,
+        product: {
+          id: String(product.pid || pid),
+          title: String(product.productNameEn || ""),
+          sku: String(product.productSku || ""),
+          imageUrl: String(product.bigImage || ""),
+          supplierPriceUsd: product.sellPrice || null,
+          description: String(product.description || ""),
+          category: String(product.categoryName || ""),
+          variants: Array.isArray(product.variants) ? product.variants.map(v => ({
+            id: String(v.vid || ""),
+            name: String(v.variantNameEn || v.variantKey || ""),
+            sku: String(v.variantSku || ""),
+            priceUsd: v.variantSellPrice || null,
+            inventories: Array.isArray(v.inventories) ? v.inventories.map(stock => ({
+              countryCode: stock.countryCode || "",
+              totalInventory: stock.totalInventory || 0,
+              verifiedWarehouse: stock.verifiedWarehouse || 0
+            })) : []
+          })) : []
+        }
       });
     }
 
