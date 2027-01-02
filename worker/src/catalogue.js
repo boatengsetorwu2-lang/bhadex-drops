@@ -4,7 +4,7 @@ export async function handleCatalogue(request, env, url) {
   if ((read && request.method !== "GET") || (!read && request.method !== "POST")) {
     return reply({ error: "Method not allowed" }, 405);
   }
-  if (!env.CJ_ADMIN_SECRET || request.headers.get("authorization") !== "Bearer " + env.CJ_ADMIN_SECRET) {
+  if (!(await isAdminAuthorized(request, env))) {
     return reply({ error: "Unauthorized" }, 401);
   }
   if (!env.DB) return reply({ error: "D1 database is not configured." }, 503);
@@ -129,6 +129,26 @@ export async function handleCatalogue(request, env, url) {
   } catch (error) {
     return reply({ error: "Catalogue operation failed.", detail: String(error && error.message || "Unknown error").slice(0, 160) }, 502);
   }
+}
+
+async function isAdminAuthorized(request, env) {
+  const header = request.headers.get("authorization") || "";
+  if (env.CJ_ADMIN_SECRET && header === "Bearer " + env.CJ_ADMIN_SECRET) return true;
+  const token = header.startsWith("Bearer ") ? header.slice(7) : "";
+  const parts = token.split(".");
+  if (parts.length !== 2 || !env.CJ_ADMIN_SECRET) return false;
+  try {
+    const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(env.CJ_ADMIN_SECRET), { name: "HMAC", hash: "SHA-256" }, false, ["verify"]);
+    const valid = await crypto.subtle.verify("HMAC", key, fromBase64Url(parts[1]), new TextEncoder().encode(parts[0]));
+    if (!valid) return false;
+    const payload = JSON.parse(new TextDecoder().decode(fromBase64Url(parts[0])));
+    return payload.scope === "admin" && Number(payload.exp) > Math.floor(Date.now() / 1000);
+  } catch { return false; }
+}
+function fromBase64Url(value) {
+  const base = value.replace(/-/g, "+").replace(/_/g, "/");
+  const binary = atob(base + "=".repeat((4 - base.length % 4) % 4));
+  return Uint8Array.from(binary, char => char.charCodeAt(0));
 }
 
 async function accessToken(env) {
