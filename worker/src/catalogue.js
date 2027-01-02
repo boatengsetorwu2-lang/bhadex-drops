@@ -106,14 +106,34 @@ export async function handleCatalogue(request, env, url) {
       return reply({ ok: true, imported: true, published: false, id, message: "Saved as an unpublished draft. Verify stock, supplier cost and Ghana delivery before publishing." }, 201);
     }
 
+
+    if (path === "/api/admin/products/edit") {
+      const id = String(body.id || "").trim();
+      const title = String(body.title || "").trim().slice(0, 200);
+      const description = String(body.description || "").trim().slice(0, 2000);
+      const category = String(body.category || "").trim().toLowerCase();
+      const imageUrl = String(body.imageUrl || "").trim();
+      const priceMinor = Number(body.priceMinor);
+      const stockStatus = String(body.stockStatus || "unverified").trim().toLowerCase();
+      if (!id || !title || !["tech", "fashion", "home", "beauty"].includes(category)) return reply({ error: "Product ID, title and a valid category are required." }, 400);
+      if (!Number.isSafeInteger(priceMinor) || priceMinor <= 0) return reply({ error: "Enter a valid selling price in pesewas." }, 400);
+      if (!/^https:\/\//i.test(imageUrl)) return reply({ error: "A secure HTTPS product image URL is required." }, 400);
+      if (!["unverified", "verified"].includes(stockStatus)) return reply({ error: "Stock review must be unverified or verified." }, 400);
+      const existing = await env.DB.prepare("SELECT id FROM products WHERE id = ?").bind(id).first();
+      if (!existing) return reply({ error: "Product not found." }, 404);
+      await env.DB.prepare("UPDATE products SET title=?,description=?,category=?,price_minor=?,image_url=?,stock_status=?,updated_at=CURRENT_TIMESTAMP WHERE id=?")
+        .bind(title, description, category, priceMinor, imageUrl, stockStatus, id).run();
+      return reply({ ok: true, id, message: "Product changes saved." });
+    }
+
     if (path === "/api/admin/products/publish") {
       const id = String(body.id || "").trim();
       const publish = body.publish === true;
       if (!id) return reply({ error: "Product ID is required." }, 400);
-      const product = await env.DB.prepare("SELECT id,price_minor,image_url,supplier_product_id FROM products WHERE id = ?").bind(id).first();
+      const product = await env.DB.prepare("SELECT id,price_minor,image_url,supplier_product_id,stock_status FROM products WHERE id = ?").bind(id).first();
       if (!product) return reply({ error: "Product not found." }, 404);
-      if (publish && (!product.price_minor || !String(product.image_url || "").startsWith("https://") || !product.supplier_product_id)) {
-        return reply({ error: "A price, secure image and supplier reference are required." }, 409);
+      if (publish && (!product.price_minor || !String(product.image_url || "").startsWith("https://") || !product.supplier_product_id || product.stock_status !== "verified")) {
+        return reply({ error: "Before publishing, an adult supervisor must verify stock and confirm the price, secure image and supplier reference." }, 409);
       }
       await env.DB.prepare("UPDATE products SET is_published = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?").bind(publish ? 1 : 0, id).run();
       return reply({ ok: true, id, published: publish });
