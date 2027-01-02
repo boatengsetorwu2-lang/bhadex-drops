@@ -36,7 +36,7 @@ export async function handleCatalogue(request, env, url) {
           supplierProductId: String(item.pid || item.productId || item.id || ""),
           title: String(item.nameEn || item.productNameEn || item.productName || item.title || "CJ product"),
           description: String(item.description || ""),
-          imageUrl: String(item.bigImage || item.productImage || item.image || ""),
+          imageUrl: String(item.bigImage || item.productImage || item.productImageUrl || item.imgUrl || item.image || (Array.isArray(item.productImageList) ? item.productImageList[0] : "") || ""),
           sku: String(item.sku || item.productSku || ""),
           supplierPrice: item.sellPrice || item.totalPrice || item.price || null
         }))
@@ -61,7 +61,7 @@ export async function handleCatalogue(request, env, url) {
           id: String(product.pid || pid),
           title: String(product.productNameEn || ""),
           sku: String(product.productSku || ""),
-          imageUrl: String(product.bigImage || ""),
+          imageUrl: String(product.bigImage || product.productImage || product.productImageUrl || product.imgUrl || ""),
           supplierPriceUsd: product.sellPrice || null,
           description: String(product.description || ""),
           category: String(product.categoryName || ""),
