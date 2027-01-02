@@ -31,6 +31,75 @@ export default {
       } catch { return json({ error: "Login request could not be processed." }, 400); }
     }
 
+    if (request.method === "POST" && url.pathname === "/api/orders") {
+      try {
+        if (!env.DB) return json({ error: "Order storage is unavailable." }, 503);
+        const body = await request.json();
+        const name = String(body.name || "").trim().slice(0, 100);
+        const phone = String(body.phone || "").trim().slice(0, 30);
+        const email = String(body.email || "").trim().slice(0, 160);
+        const address = String(body.address || "").trim().slice(0, 500);
+        const region = String(body.region || "").trim().slice(0, 100);
+        const items = Array.isArray(body.items) ? body.items : [];
+        if (name.length < 2 || phone.length < 7 || address.length < 8 || region.length < 2) {
+          return json({ error: "Enter your name, a valid contact number, delivery address and region." }, 400);
+        }
+        if (email && !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)) return json({ error: "Enter a valid email address or leave it blank." }, 400);
+        if (!items.length || items.length > 10) return json({ error: "Your cart must contain between 1 and 10 product types." }, 400);
+        await env.DB.prepare(`CREATE TABLE IF NOT EXISTS orders_v2 (
+          id TEXT PRIMARY KEY, reference TEXT NOT NULL UNIQUE, customer_name TEXT NOT NULL,
+          customer_phone TEXT NOT NULL, customer_email TEXT, delivery_address TEXT NOT NULL,
+          delivery_region TEXT NOT NULL, items_json TEXT NOT NULL, total_minor INTEGER NOT NULL,
+          currency TEXT NOT NULL DEFAULT 'GHS', status TEXT NOT NULL DEFAULT 'awaiting_payment_setup',
+          payment_status TEXT NOT NULL DEFAULT 'not_configured', tracking_reference TEXT,
+          created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        )`).run();
+        const ids = [...new Set(items.map(item => String(item.id || "")))];
+        if (ids.length !== items.length || ids.some(id => !id || id.length > 80)) return json({ error: "The cart contains an invalid or repeated product." }, 400);
+        const placeholders = ids.map(() => "?").join(",");
+        const found = await env.DB.prepare(`SELECT id,title,price_minor,currency,image_url FROM products WHERE is_published=1 AND stock_status='verified' AND id IN (${placeholders})`).bind(...ids).all();
+        const products = found.results || [];
+        if (products.length !== ids.length) return json({ error: "One or more products are no longer available. Refresh the store and try again." }, 409);
+        const byId = new Map(products.map(p => [p.id, p]));
+        let total = 0;
+        const safeItems = items.map(item => {
+          const product = byId.get(String(item.id));
+          const quantity = Number(item.quantity);
+          if (!Number.isInteger(quantity) || quantity < 1 || quantity > 5) throw new Error("Each product quantity must be between 1 and 5.");
+          total += Number(product.price_minor) * quantity;
+          return { id: product.id, title: product.title, priceMinor: Number(product.price_minor), quantity, imageUrl: product.image_url };
+        });
+        if (!Number.isSafeInteger(total) || total <= 0 || total > 100000000) return json({ error: "The order total is invalid." }, 400);
+        const id = crypto.randomUUID();
+        const reference = "BDX-" + crypto.randomUUID().replace(/-/g, "").slice(0, 10).toUpperCase();
+        await env.DB.prepare(`INSERT INTO orders_v2
+          (id,reference,customer_name,customer_phone,customer_email,delivery_address,delivery_region,items_json,total_minor,currency,status,payment_status)
+          VALUES (?,?,?,?,?,?,?,?,?,'GHS','awaiting_payment_setup','not_configured')`)
+          .bind(id, reference, name, phone, email || null, address, region, JSON.stringify(safeItems), total).run();
+        return json({ ok: true, reference, totalMinor: total, currency: "GHS", status: "awaiting_payment_setup", message: "Your order request has been recorded. Online payment is not enabled yet; please wait for the store to contact you with next steps." }, 201);
+      } catch (error) {
+        return json({ error: String(error.message || "Your order could not be saved.").slice(0, 180) }, 400);
+      }
+    }
+
+    if (request.method === "GET" && url.pathname === "/api/order-status") {
+      if (!env.DB) return json({ error: "Order tracking is unavailable." }, 503);
+      const reference = (url.searchParams.get("reference") || "").trim().toUpperCase();
+      const phone = (url.searchParams.get("phone") || "").trim();
+      if (!reference || !phone) return json({ error: "Order reference and contact number are required." }, 400);
+      await env.DB.prepare(`CREATE TABLE IF NOT EXISTS orders_v2 (
+        id TEXT PRIMARY KEY, reference TEXT NOT NULL UNIQUE, customer_name TEXT NOT NULL,
+        customer_phone TEXT NOT NULL, customer_email TEXT, delivery_address TEXT NOT NULL,
+        delivery_region TEXT NOT NULL, items_json TEXT NOT NULL, total_minor INTEGER NOT NULL,
+        currency TEXT NOT NULL DEFAULT 'GHS', status TEXT NOT NULL DEFAULT 'awaiting_payment_setup',
+        payment_status TEXT NOT NULL DEFAULT 'not_configured', tracking_reference TEXT,
+        created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+      )`).run();
+      const order = await env.DB.prepare("SELECT reference,status,payment_status,tracking_reference,created_at FROM orders_v2 WHERE reference=? AND customer_phone=?").bind(reference,phone).first();
+      if (!order) return json({ error: "No matching order was found. Check the reference and contact number." }, 404);
+      return json({ ok: true, order });
+    }
+
     if (url.pathname.startsWith("/api/admin/")) {
       return handleCatalogue(request, env, url);
     }
