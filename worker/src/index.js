@@ -21,6 +21,16 @@ export default {
       return json({ ok: true, products: result.results || [] });
     }
 
+    if (request.method === "POST" && url.pathname === "/api/admin/login") {
+      try {
+        const body = await request.json();
+        if (!env.ADMIN_PASSWORD || !env.CJ_ADMIN_SECRET) return json({ error: "Admin login is not configured." }, 503);
+        if (typeof body.password !== "string" || body.password !== env.ADMIN_PASSWORD) return json({ error: "Incorrect password." }, 401);
+        const session = await createAdminSession(env.CJ_ADMIN_SECRET);
+        return json({ ok: true, session, expiresIn: 28800 });
+      } catch { return json({ error: "Login request could not be processed." }, 400); }
+    }
+
     if (url.pathname.startsWith("/api/admin/")) {
       return handleCatalogue(request, env, url);
     }
@@ -35,7 +45,7 @@ export default {
       if (!env.CJ_ADMIN_SECRET) {
         return json({ error: "CJ administration is not configured." }, 503);
       }
-      if ((request.headers.get("authorization") || "") !== `Bearer ${env.CJ_ADMIN_SECRET}`) {
+      if (!(await isAdminAuthorized(request, env))) {
         return json({ error: "Unauthorized" }, 401);
       }
 
@@ -213,6 +223,40 @@ async function refreshStoredCjTokens(env) {
     refreshTokenExpiryDate: tokenData.refreshTokenExpiryDate || null,
     message: "CJ tokens were refreshed and encrypted storage was updated."
   };
+}
+
+async function createAdminSession(secret) {
+  const expires = Math.floor(Date.now() / 1000) + 28800;
+  const payload = toBase64Url(new TextEncoder().encode(JSON.stringify({ exp: expires, scope: "admin" })));
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const signature = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(payload));
+  return payload + "." + toBase64Url(new Uint8Array(signature));
+}
+
+async function isAdminAuthorized(request, env) {
+  const header = request.headers.get("authorization") || "";
+  if (env.CJ_ADMIN_SECRET && header === `Bearer ${env.CJ_ADMIN_SECRET}`) return true;
+  const token = header.startsWith("Bearer ") ? header.slice(7) : "";
+  const parts = token.split(".");
+  if (parts.length !== 2 || !env.CJ_ADMIN_SECRET) return false;
+  try {
+    const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(env.CJ_ADMIN_SECRET), { name: "HMAC", hash: "SHA-256" }, false, ["verify"]);
+    const valid = await crypto.subtle.verify("HMAC", key, fromBase64Url(parts[1]), new TextEncoder().encode(parts[0]));
+    if (!valid) return false;
+    const payload = JSON.parse(new TextDecoder().decode(fromBase64Url(parts[0])));
+    return payload.scope === "admin" && Number(payload.exp) > Math.floor(Date.now() / 1000);
+  } catch { return false; }
+}
+
+function toBase64Url(bytes) {
+  let binary = "";
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+}
+function fromBase64Url(value) {
+  const base = value.replace(/-/g, "+").replace(/_/g, "/");
+  const binary = atob(base + "=".repeat((4 - base.length % 4) % 4));
+  return Uint8Array.from(binary, char => char.charCodeAt(0));
 }
 
 async function encryptTokenData(tokenData, secretHex) {
