@@ -44,62 +44,9 @@ export default {
         }
 
         if (url.pathname === "/api/cj/refresh") {
-          const row = await env.DB.prepare(
-            "SELECT encrypted_tokens, access_token_expiry, refresh_token_expiry FROM cj_tokens WHERE id = 1"
-          ).first();
-          if (!row) return json({ error: "CJ has not been connected yet." }, 409);
-
-          const stored = await decryptTokenData(row.encrypted_tokens, env.CJ_TOKEN_ENCRYPTION_KEY);
-          if (!stored.refreshToken) return json({ error: "Stored refresh token is missing." }, 409);
-
-          const cjResponse = await fetch(
-            "https://developers.cjdropshipping.com/api2.0/v1/authentication/refreshAccessToken",
-            {
-              method: "POST",
-              headers: { "content-type": "application/json" },
-              body: JSON.stringify({ refreshToken: stored.refreshToken })
-            }
-          );
-          const result = await cjResponse.json();
-          const code = Number(result?.code);
-          const tokenData = result?.data;
-
-          if (!cjResponse.ok || ![0, 200].includes(code) || !tokenData?.accessToken || !tokenData?.refreshToken) {
-            return json({
-              ok: false,
-              provider: "CJdropshipping",
-              refreshed: false,
-              error: "CJ token refresh was not successful. Reconnect CJ if the refresh token has expired.",
-              cjCode: Number.isFinite(code) ? code : null
-            }, 502);
-          }
-
-          const encryptedTokens = await encryptTokenData({
-            accessToken: tokenData.accessToken,
-            refreshToken: tokenData.refreshToken
-          }, env.CJ_TOKEN_ENCRYPTION_KEY);
-
-          await env.DB.prepare(`
-            UPDATE cj_tokens
-            SET encrypted_tokens = ?,
-                access_token_expiry = ?,
-                refresh_token_expiry = ?,
-                updated_at = CURRENT_TIMESTAMP
-            WHERE id = 1
-          `).bind(
-            encryptedTokens,
-            tokenData.accessTokenExpiryDate || null,
-            tokenData.refreshTokenExpiryDate || null
-          ).run();
-
-          return json({
-            ok: true,
-            provider: "CJdropshipping",
-            refreshed: true,
-            accessTokenExpiryDate: tokenData.accessTokenExpiryDate || null,
-            refreshTokenExpiryDate: tokenData.refreshTokenExpiryDate || null,
-            message: "CJ tokens were refreshed and encrypted storage was updated."
-          });
+          const refreshed = await refreshStoredCjTokens(env);
+          if (!refreshed.ok) return json(refreshed, refreshed.status || 502);
+          return json(refreshed);
         }
 
         if (!env.CJ_API_KEY) {
@@ -179,8 +126,79 @@ export default {
     }
 
     return json({ error: "Not found" }, 404);
+  },
+
+  async scheduled(controller, env, ctx) {
+    ctx.waitUntil(refreshStoredCjTokens(env));
   }
 };
+
+
+async function refreshStoredCjTokens(env) {
+  if (!env.DB || !env.CJ_TOKEN_ENCRYPTION_KEY) {
+    return { ok: false, error: "CJ token storage is not configured.", status: 503 };
+  }
+
+  const row = await env.DB.prepare(
+    "SELECT encrypted_tokens FROM cj_tokens WHERE id = 1"
+  ).first();
+  if (!row) return { ok: false, error: "CJ has not been connected yet.", status: 409 };
+
+  const stored = await decryptTokenData(row.encrypted_tokens, env.CJ_TOKEN_ENCRYPTION_KEY);
+  if (!stored.refreshToken) {
+    return { ok: false, error: "Stored refresh token is missing.", status: 409 };
+  }
+
+  const response = await fetch(
+    "https://developers.cjdropshipping.com/api2.0/v1/authentication/refreshAccessToken",
+    {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ refreshToken: stored.refreshToken })
+    }
+  );
+  const result = await response.json();
+  const code = Number(result?.code);
+  const tokenData = result?.data;
+
+  if (!response.ok || ![0, 200].includes(code) || !tokenData?.accessToken || !tokenData?.refreshToken) {
+    return {
+      ok: false,
+      provider: "CJdropshipping",
+      refreshed: false,
+      error: "CJ token refresh was not successful. Reconnect CJ if the refresh token has expired.",
+      cjCode: Number.isFinite(code) ? code : null,
+      status: 502
+    };
+  }
+
+  const encryptedTokens = await encryptTokenData({
+    accessToken: tokenData.accessToken,
+    refreshToken: tokenData.refreshToken
+  }, env.CJ_TOKEN_ENCRYPTION_KEY);
+
+  await env.DB.prepare(`
+    UPDATE cj_tokens
+    SET encrypted_tokens = ?,
+        access_token_expiry = ?,
+        refresh_token_expiry = ?,
+        updated_at = CURRENT_TIMESTAMP
+    WHERE id = 1
+  `).bind(
+    encryptedTokens,
+    tokenData.accessTokenExpiryDate || null,
+    tokenData.refreshTokenExpiryDate || null
+  ).run();
+
+  return {
+    ok: true,
+    provider: "CJdropshipping",
+    refreshed: true,
+    accessTokenExpiryDate: tokenData.accessTokenExpiryDate || null,
+    refreshTokenExpiryDate: tokenData.refreshTokenExpiryDate || null,
+    message: "CJ tokens were refreshed and encrypted storage was updated."
+  };
+}
 
 async function encryptTokenData(tokenData, secretHex) {
   const key = await importEncryptionKey(secretHex, ["encrypt"]);
