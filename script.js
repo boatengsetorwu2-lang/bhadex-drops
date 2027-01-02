@@ -34,6 +34,7 @@ const productSearch = document.getElementById("productSearch");
 const filterButtons = Array.from(document.querySelectorAll(".filter-chip"));
 const productCards = Array.from(document.querySelectorAll(".product-card"));
 const catalogueEmpty = document.getElementById("catalogueEmpty");
+const productModal = document.getElementById("productModal");
 let activeCategory = "all";
 
 function updateCatalogue() {
@@ -87,6 +88,10 @@ async function loadLiveProducts() {
       card.className = "product-card";
       card.dataset.category = product.category || "";
       card.dataset.name = String(product.title || "").toLowerCase();
+      card.dataset.description = String(product.description || "Discover this find at BHADEX DROPS.");
+      card.dataset.price = product.currency + " " + (Number(product.price_minor || 0) / 100).toFixed(2);
+      card.dataset.image = String(product.image_url || "");
+      card.dataset.live = "true";
       const imageWrap = document.createElement("div");
       imageWrap.className = "product-image";
       const image = document.createElement("img");
@@ -130,3 +135,45 @@ async function loadLiveProducts() {
   }
 }
 loadLiveProducts();
+
+
+// Open a simple details panel when a product card is selected.
+function closeProductModal() {
+  if (!productModal) return;
+  productModal.hidden = true;
+  productModal.setAttribute("aria-hidden", "true");
+  document.body.classList.remove("modal-open");
+}
+productGrid?.addEventListener("click", (event) => {
+  const card = event.target.closest(".product-card");
+  if (!card || card.hidden || !productModal) return;
+  const title = card.querySelector(".product-info h3")?.textContent || "Product details";
+  const description = card.dataset.description || card.querySelector(".product-info p")?.textContent || "Illustrative preview item.";
+  const price = card.dataset.price || (card.querySelector(".product-info small")?.textContent || "Preview only");
+  const imageUrl = card.dataset.image || card.querySelector(".product-image img")?.src || "";
+  document.getElementById("productModalTitle").textContent = title;
+  document.getElementById("productModalDescription").textContent = description;
+  document.getElementById("productModalPrice").textContent = price;
+  document.getElementById("productModalNote").textContent = card.dataset.live === "true"
+    ? "This product is listed for discovery. Ordering and checkout are not available yet."
+    : "This is an illustrative preview, not a confirmed product for sale.";
+  const imageBox = document.getElementById("productModalImage");
+  imageBox.replaceChildren();
+  if (imageUrl && /^https:\/\//i.test(imageUrl)) {
+    const img = document.createElement("img");
+    img.src = imageUrl;
+    img.alt = title;
+    img.addEventListener("error", () => { imageBox.textContent = "Product image unavailable"; }, { once: true });
+    imageBox.append(img);
+  } else imageBox.textContent = "Product image unavailable";
+  productModal.hidden = false;
+  productModal.setAttribute("aria-hidden", "false");
+  document.body.classList.add("modal-open");
+  productModal.querySelector(".product-modal-close")?.focus();
+});
+productModal?.addEventListener("click", (event) => {
+  if (event.target.closest("[data-modal-close]")) closeProductModal();
+});
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape") closeProductModal();
+});
