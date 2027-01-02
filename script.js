@@ -61,3 +61,49 @@ filterButtons.forEach((button) => {
   });
 });
 productSearch?.addEventListener("input", updateCatalogue);
+
+
+// Load approved catalogue items from the BHADEX DROPS Worker.
+const productGrid = document.getElementById("productGrid");
+const apiBase = "https://bhadex-drops.boatengsetorwu2.workers.dev";
+async function loadLiveProducts() {
+  if (!productGrid) return;
+  try {
+    const response = await fetch(apiBase + "/api/products");
+    if (!response.ok) return;
+    const payload = await response.json();
+    (payload.products || []).forEach((product) => {
+      const card = document.createElement("article");
+      card.className = "product-card";
+      card.dataset.category = product.category || "";
+      card.dataset.name = String(product.title || "").toLowerCase();
+      const imageWrap = document.createElement("div");
+      imageWrap.className = "product-image";
+      const image = document.createElement("img");
+      image.loading = "lazy";
+      image.alt = String(product.title || "Product");
+      if (String(product.image_url || "").startsWith("https://")) image.src = product.image_url;
+      const category = document.createElement("span");
+      category.textContent = String(product.category || "DISCOVER").toUpperCase();
+      imageWrap.append(image, category);
+      const info = document.createElement("div");
+      info.className = "product-info";
+      const title = document.createElement("h3");
+      title.textContent = product.title || "Product";
+      const description = document.createElement("p");
+      description.textContent = product.description || "Discover this find at BHADEX DROPS.";
+      const price = document.createElement("small");
+      price.textContent = product.currency + " " + (Number(product.price_minor || 0) / 100).toFixed(2);
+      info.append(title, description, price);
+      card.append(imageWrap, info);
+      productGrid.prepend(card);
+      productCards.push(card);
+    });
+    updateCatalogue();
+    const label = document.querySelector(".coming-label");
+    if (label && payload.products && payload.products.length) label.textContent = "LIVE CATALOGUE";
+  } catch {
+    // Keep the static preview visible if the API is temporarily unavailable.
+  }
+}
+loadLiveProducts();
