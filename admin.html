@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>BHADEX DROPS — Catalogue Admin</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Syne:wght@600;700;800&display=swap" rel="stylesheet">
+<style>
+:root{font-family:"Space Grotesk",sans-serif;color:#171717;background:#f5f5f5}*{box-sizing:border-box}body{margin:0}.top{background:#fff;border-bottom:1px solid #e8e8e8;padding:18px max(20px,calc((100% - 1180px)/2));display:flex;align-items:center;justify-content:space-between}.brand{font:800 22px Syne;letter-spacing:-1px}.brand span{color:#ed263b}.wrap{max-width:1180px;margin:32px auto;padding:0 20px}.hero h1{font:800 clamp(30px,5vw,48px) Syne;margin:0}.hero p{color:#666}.panel{background:#fff;border:1px solid #e8e8e8;border-radius:18px;padding:22px;margin:22px 0}.row{display:flex;gap:12px;flex-wrap:wrap}.field{display:flex;flex-direction:column;gap:7px;flex:1;min-width:180px}label{font-size:13px;font-weight:700}input,select{width:100%;border:1px solid #ddd;border-radius:10px;padding:12px;font:inherit;background:white}button{border:0;border-radius:10px;background:#ed263b;color:white;padding:12px 18px;font:700 14px "Space Grotesk";cursor:pointer}button.secondary{background:#171717}button:disabled{opacity:.5;cursor:wait}.status{margin-top:12px;color:#555;font-size:14px;white-space:pre-wrap}.results,.drafts{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:14px;margin-top:18px}.item{border:1px solid #eee;border-radius:14px;padding:12px;display:flex;flex-direction:column;gap:9px}.item img{width:100%;height:150px;object-fit:contain;background:#f7f7f7;border-radius:9px}.item h3{font-size:15px;margin:0}.muted{font-size:12px;color:#777}.item button{margin-top:auto}.warning{border-left:3px solid #ed263b;padding:10px 13px;background:#fff7f8;color:#6c3037;font-size:13px}.hidden{display:none}@media(max-width:600px){.top{padding:16px 18px}.wrap{margin:22px auto}.panel{padding:16px}}
+</style></head>
+<body>
+<header class="top"><div class="brand">BHADEX<span>DROPS</span>.</div><a href="https://bhadex-drops-store.pages.dev/" style="color:#333;text-decoration:none;font-size:13px">View storefront ↗</a></header>
+<main class="wrap">
+<section class="hero"><p style="color:#ed263b;font-weight:700;letter-spacing:2px;font-size:11px">PRIVATE CATALOGUE WORKSPACE</p><h1>Product control.</h1><p>Search CJ, review products and save selected items as unpublished drafts.</p></section>
+<section class="panel">
+<h2 style="font:700 20px Syne;margin-top:0">Admin access</h2>
+<div class="row"><div class="field"><label for="secret">Admin secret</label><input id="secret" type="password" autocomplete="off" placeholder="Enter the Cloudflare CJ_ADMIN_SECRET"></div><div style="align-self:end"><button id="connect" class="secondary">Check access</button></div></div>
+<p class="muted">The secret stays only in this page's memory and is cleared when you close or reload it. Never share it or save it in a public file.</p><div id="accessStatus" class="status" role="status"></div>
+</section>
+<section class="panel">
+<h2 style="font:700 20px Syne;margin-top:0">Find products on CJ</h2>
+<div class="row"><div class="field"><label for="keyword">Search keyword</label><input id="keyword" placeholder="e.g. phone stand, desk organiser"></div><div style="align-self:end"><button id="search">Search CJ catalogue</button></div></div>
+<div id="searchStatus" class="status" role="status"></div><div id="results" class="results"></div>
+</section>
+<section class="panel">
+<h2 style="font:700 20px Syne;margin-top:0">Saved drafts</h2>
+<p class="muted">Drafts are private and do not appear in the storefront until reviewed and published.</p>
+<button id="loadDrafts" class="secondary">Load saved drafts</button><div id="draftStatus" class="status" role="status"></div><div id="drafts" class="drafts"></div>
+</section>
+<p class="warning">Before any product is published, an adult supervisor should help verify the exact CJ listing, variants, supplier price, shipping cost and delivery estimate to Ghana. This workspace does not place supplier orders or accept customer payments.</p>
+</main>
+<script>
+const API="https://bhadex-drops.boatengsetorwu2.workers.dev";
+let adminSecret="";
+const $=id=>document.getElementById(id);
+function auth(){return {"Authorization":"Bearer "+adminSecret,"Content-Type":"application/json"}}
+function status(id,message){$(id).textContent=message}
+async function call(path,options={}){const response=await fetch(API+path,{...options,headers:{...auth(),...(options.headers||{})}});const data=await response.json();if(!response.ok)throw new Error(data.error||"Request failed");return data}
+$("connect").onclick=async()=>{adminSecret=$("secret").value.trim();if(!adminSecret){status("accessStatus","Enter the admin secret.");return}try{await call("/api/admin/products");status("accessStatus","Access confirmed. CJ catalogue tools are ready.")}catch(e){adminSecret="";status("accessStatus",e.message)}};
+$("search").onclick=async()=>{if(!adminSecret){status("searchStatus","Check admin access first.");return}const keyword=$("keyword").value.trim();if(!keyword){status("searchStatus","Enter a search keyword.");return}status("searchStatus","Searching CJ…");$("results").replaceChildren();try{const data=await call("/api/admin/cj/search?keyword="+encodeURIComponent(keyword));status("searchStatus",(data.products||[]).length+" products returned. Choose a product to save as a draft.");(data.products||[]).forEach(p=>renderResult(p))}catch(e){status("searchStatus",e.message)}};
+function renderResult(p){const card=document.createElement("article");card.className="item";const img=document.createElement("img");img.alt=p.title||"CJ product";if((p.imageUrl||"").startsWith("https://"))img.src=p.imageUrl;const title=document.createElement("h3");title.textContent=p.title||"CJ product";const meta=document.createElement("div");meta.className="muted";meta.textContent="CJ ID: "+(p.supplierProductId||"not returned")+" · Supplier price: "+(p.supplierPrice||"not provided");const button=document.createElement("button");button.textContent="Prepare draft";button.onclick=()=>draftForm(p,card);card.append(img,title,meta,button);$("results").append(card)}
+function draftForm(p,card){card.querySelector(".draft-form")?.remove();const form=document.createElement("div");form.className="draft-form";form.innerHTML='<label>Category<select class="cat"><option value="tech">Tech</option><option value="fashion">Fashion</option><option value="home">Home</option><option value="beauty">Beauty</option></select></label><label style="display:block;margin-top:8px">Selling price (GHS)<input class="price" type="number" min="0.01" step="0.01" placeholder="Set after cost checks"></label><button style="margin-top:9px" class="save">Save unpublished draft</button><div class="muted result"></div>';card.append(form);form.querySelector(".save").onclick=async()=>{const price=Number(form.querySelector(".price").value);if(!price||price<=0){form.querySelector(".result").textContent="Enter a draft selling price after reviewing all costs.";return}try{const result=await call("/api/admin/products/import",{method:"POST",body:JSON.stringify({supplierProductId:p.supplierProductId,title:p.title,description:p.description||"",imageUrl:p.imageUrl,category:form.querySelector(".cat").value,priceMinor:Math.round(price*100)})});form.querySelector(".result").textContent=result.message;loadDrafts()}catch(e){form.querySelector(".result").textContent=e.message}}}
+async function loadDrafts(){if(!adminSecret){status("draftStatus","Check admin access first.");return}status("draftStatus","Loading…");$("drafts").replaceChildren();try{const data=await call("/api/admin/products");const items=data.products||[];status("draftStatus",items.length+" saved products.");items.forEach(p=>{const card=document.createElement("article");card.className="item";const title=document.createElement("h3");title.textContent=p.title;const meta=document.createElement("div");meta.className="muted";meta.textContent=p.category+" · GHS "+(Number(p.price_minor||0)/100).toFixed(2)+" · "+(p.is_published?"Published":"Unpublished draft");card.append(title,meta);if(!p.is_published){const del=document.createElement("button");del.className="secondary";del.textContent="Delete draft";del.onclick=async()=>{try{await call("/api/admin/products/delete",{method:"POST",body:JSON.stringify({id:p.id})});loadDrafts()}catch(e){status("draftStatus",e.message)}};card.append(del)}$("drafts").append(card)})}catch(e){status("draftStatus",e.message)}}
+$("loadDrafts").onclick=loadDrafts;
+window.addEventListener("pagehide",()=>{adminSecret="";$("secret").value=""});
+</script></body></html>
