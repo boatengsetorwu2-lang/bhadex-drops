@@ -1,6 +1,6 @@
 export async function handleCatalogue(request, env, url) {
   const path = url.pathname;
-  const read = path === "/api/admin/cj/search" || path === "/api/admin/cj/product" || path === "/api/admin/products";
+  const read = path === "/api/admin/cj/search" || path === "/api/admin/cj/product" || path === "/api/admin/products" || path === "/api/admin/orders";
   if ((read && request.method !== "GET") || (!read && request.method !== "POST")) {
     return reply({ error: "Method not allowed" }, 405);
   }
@@ -10,6 +10,19 @@ export async function handleCatalogue(request, env, url) {
   if (!env.DB) return reply({ error: "D1 database is not configured." }, 503);
 
   try {
+    if (path === "/api/admin/orders" && request.method === "GET") {
+      await env.DB.prepare(`CREATE TABLE IF NOT EXISTS orders_v2 (
+        id TEXT PRIMARY KEY, reference TEXT NOT NULL UNIQUE, customer_name TEXT NOT NULL,
+        customer_phone TEXT NOT NULL, customer_email TEXT, delivery_address TEXT NOT NULL,
+        delivery_region TEXT NOT NULL, items_json TEXT NOT NULL, total_minor INTEGER NOT NULL,
+        currency TEXT NOT NULL DEFAULT 'GHS', status TEXT NOT NULL DEFAULT 'awaiting_payment_setup',
+        payment_status TEXT NOT NULL DEFAULT 'not_configured', tracking_reference TEXT,
+        created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+      )`).run();
+      const result = await env.DB.prepare("SELECT * FROM orders_v2 ORDER BY created_at DESC LIMIT 100").all();
+      return reply({ ok: true, orders: (result.results || []).map(order => ({ ...order, items: JSON.parse(order.items_json || "[]") })) });
+    }
+
     if (path === "/api/admin/cj/search") {
       const keyword = (url.searchParams.get("keyword") || "").trim().slice(0, 100);
       const page = Math.min(1000, Math.max(1, Number(url.searchParams.get("page") || 1)));
@@ -86,6 +99,16 @@ export async function handleCatalogue(request, env, url) {
     }
 
     const body = await request.json();
+    if (path === "/api/admin/orders/update") {
+      const id = String(body.id || "").trim();
+      const status = String(body.status || "").trim();
+      const tracking = String(body.trackingReference || "").trim().slice(0, 120);
+      const allowed = ["awaiting_payment_setup", "payment_review", "processing", "shipped", "delivered", "cancelled"];
+      if (!id || !allowed.includes(status)) return reply({ error: "Choose a valid order status." }, 400);
+      await env.DB.prepare("UPDATE orders_v2 SET status=?,tracking_reference=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(status, tracking || null, id).run();
+      return reply({ ok: true, message: "Order status updated." });
+    }
+
     if (path === "/api/admin/products/import") {
       const supplierId = String(body.supplierProductId || "").trim().slice(0, 200);
       const title = String(body.title || "").trim().slice(0, 200);
