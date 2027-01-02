@@ -1,3 +1,5 @@
+import { handleCatalogue } from "./catalogue.js";
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -6,8 +8,21 @@ export default {
       return json({ ok: true, service: "BHADEX DROPS API", mode: "foundation" });
     }
 
+    if (request.method === "OPTIONS") {
+      return new Response(null, { status: 204, headers: {
+        "access-control-allow-origin": "https://bhadex-drops-store.pages.dev",
+        "access-control-allow-methods": "GET,POST,OPTIONS",
+        "access-control-allow-headers": "Content-Type,Authorization"
+      }});
+    }
+
     if (request.method === "GET" && url.pathname === "/api/products") {
-      return json({ products: [], message: "The catalogue is being prepared." });
+      const result = await env.DB.prepare("SELECT id,title,description,category,price_minor,currency,image_url,stock_status FROM products WHERE is_published=1 ORDER BY created_at DESC").all();
+      return json({ ok: true, products: result.results || [] });
+    }
+
+    if (url.pathname.startsWith("/api/admin/")) {
+      return handleCatalogue(request, env, url);
     }
 
     const cjRoute = ["/api/cj/test", "/api/cj/connect", "/api/cj/status", "/api/cj/refresh"].includes(url.pathname);
