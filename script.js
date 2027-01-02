@@ -92,6 +92,7 @@ async function loadLiveProducts() {
       card.dataset.price = product.currency + " " + (Number(product.price_minor || 0) / 100).toFixed(2);
       card.dataset.image = String(product.image_url || "");
       card.dataset.live = "true";
+      card.dataset.productId = String(product.id || "");
       const imageWrap = document.createElement("div");
       imageWrap.className = "product-image";
       const image = document.createElement("img");
@@ -154,9 +155,13 @@ productGrid?.addEventListener("click", (event) => {
   document.getElementById("productModalTitle").textContent = title;
   document.getElementById("productModalDescription").textContent = description;
   document.getElementById("productModalPrice").textContent = price;
-  document.getElementById("productModalNote").textContent = card.dataset.live === "true"
-    ? "This product is listed for discovery. Ordering and checkout are not available yet."
+  const live = card.dataset.live === "true" && Boolean(card.dataset.productId);
+  document.getElementById("productModalNote").textContent = live
+    ? "Add this approved listing to your cart. Checkout submits an order request; payment is not enabled yet."
     : "This is an illustrative preview, not a confirmed product for sale.";
+  const addButton = document.getElementById("addToCart");
+  addButton.hidden = !live;
+  addButton.dataset.productId = live ? card.dataset.productId : "";
   const imageBox = document.getElementById("productModalImage");
   imageBox.replaceChildren();
   if (imageUrl && /^https:\/\//i.test(imageUrl)) {
@@ -177,3 +182,26 @@ productModal?.addEventListener("click", (event) => {
 document.addEventListener("keydown", (event) => {
   if (event.key === "Escape") closeProductModal();
 });
+
+
+// Basic cart and order-request checkout. Payment is deliberately not activated.
+const CART_KEY = "bhadexDropsCartV1";
+const cartModal = document.getElementById("cartModal");
+let cart = [];
+try { cart = JSON.parse(localStorage.getItem(CART_KEY) || "[]"); if (!Array.isArray(cart)) cart = []; } catch { cart = []; }
+function saveCart(){ try { localStorage.setItem(CART_KEY, JSON.stringify(cart)); } catch {} }
+function money(minor){ return "GHS " + (Number(minor || 0)/100).toFixed(2); }
+function renderCart(){
+  const host=document.getElementById("cartItems"); host.replaceChildren(); let total=0; let count=0;
+  cart.forEach(item=>{total+=item.priceMinor*item.quantity;count+=item.quantity;const row=document.createElement("div");row.className="cart-line";const name=document.createElement("strong");name.textContent=item.title;const price=document.createElement("span");price.textContent=money(item.priceMinor)+" each";const qty=document.createElement("div");qty.className="cart-qty";const minus=document.createElement("button");minus.type="button";minus.textContent="−";minus.onclick=()=>changeQty(item.id,-1);const number=document.createElement("span");number.textContent=String(item.quantity);const plus=document.createElement("button");plus.type="button";plus.textContent="+";plus.onclick=()=>changeQty(item.id,1);const remove=document.createElement("button");remove.type="button";remove.className="remove-item";remove.textContent="Remove";remove.onclick=()=>{cart=cart.filter(x=>x.id!==item.id);saveCart();renderCart()};qty.append(minus,number,plus,remove);row.append(name,price,qty);host.append(row)});
+  document.getElementById("cartCount").textContent=String(count);document.getElementById("cartTotal").textContent="Total: "+money(total);document.getElementById("checkoutForm").hidden=!cart.length; if(!cart.length){const p=document.createElement("p");p.textContent="Your cart is empty. Add an approved product to get started.";host.append(p)}
+}
+function changeQty(id,delta){const item=cart.find(x=>x.id===id);if(!item)return;item.quantity+=delta;if(item.quantity<1)cart=cart.filter(x=>x.id!==id);else if(item.quantity>5)item.quantity=5;saveCart();renderCart()}
+function openCart(){renderCart();cartModal.hidden=false;cartModal.setAttribute("aria-hidden","false");document.body.classList.add("modal-open")}
+function closeCart(){cartModal.hidden=true;cartModal.setAttribute("aria-hidden","true");document.body.classList.remove("modal-open")}
+document.getElementById("addToCart")?.addEventListener("click",()=>{const id=document.getElementById("addToCart").dataset.productId;const card=productCards.find(c=>c.dataset.productId===id);if(!id||!card)return;let item=cart.find(x=>x.id===id);if(item){if(item.quantity<5)item.quantity++}else cart.push({id,title:card.querySelector(".product-info h3")?.textContent||"Product",priceMinor:Math.round(Number((card.dataset.price||"").split(" ").pop())*100),quantity:1});saveCart();renderCart();closeProductModal();openCart()});
+document.getElementById("openCart")?.addEventListener("click",openCart);
+cartModal?.addEventListener("click",e=>{if(e.target.closest("[data-cart-close]"))closeCart()});
+renderCart();
+document.getElementById("checkoutForm")?.addEventListener("submit",async e=>{e.preventDefault();if(!cart.length)return;const form=e.currentTarget;const button=document.getElementById("placeOrder");const out=document.getElementById("checkoutStatus");button.disabled=true;out.textContent="Submitting your order request…";const data=Object.fromEntries(new FormData(form).entries());data.items=cart.map(({id,quantity})=>({id,quantity}));try{const response=await fetch(apiBase+"/api/orders",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(data)});const result=await response.json();if(!response.ok)throw new Error(result.error||"Order request failed");cart=[];saveCart();renderCart();form.reset();out.textContent=result.message+" Your reference: "+result.reference+" · Total: "+money(result.totalMinor)+". Keep the reference to track your order."; }catch(err){out.textContent=err.message}finally{button.disabled=false}});
+document.getElementById("trackingForm")?.addEventListener("submit",async e=>{e.preventDefault();const data=Object.fromEntries(new FormData(e.currentTarget).entries());const out=document.getElementById("trackingStatus");out.textContent="Checking…";try{const url=apiBase+"/api/order-status?reference="+encodeURIComponent(data.reference)+"&phone="+encodeURIComponent(data.phone);const response=await fetch(url);const result=await response.json();if(!response.ok)throw new Error(result.error||"Could not find order");out.textContent="Status: "+result.order.status.replaceAll("_"," ")+" · Payment: "+result.order.payment_status.replaceAll("_"," ")+" · Tracking: "+(result.order.tracking_reference||"Not assigned yet");}catch(err){out.textContent=err.message}});
