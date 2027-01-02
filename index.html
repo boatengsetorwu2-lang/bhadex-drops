@@ -22,7 +22,7 @@
       <a href="#discover">Discover</a>
       <a href="#about">How it works</a>
     </nav>
-    <a class="header-action" href="#discover">Explore store <span>↗</span></a>
+    <a class="header-action" href="#discover">Explore store <span>↗</span></a><button class="cart-open" id="openCart" type="button">Cart <span id="cartCount">0</span></button>
   </header>
 
   <main>
@@ -120,8 +120,30 @@
         <h2 id="productModalTitle">Product details</h2>
         <p id="productModalDescription"></p>
         <strong id="productModalPrice"></strong>
-        <p class="product-modal-note" id="productModalNote">Product details only. Ordering and checkout are not available yet.</p>
+        <p class="product-modal-note" id="productModalNote">Product details only.</p>
+        <button class="cart-add" id="addToCart" type="button" hidden>Add to cart</button>
       </div>
+    </section>
+  </div>
+
+  <div class="cart-modal" id="cartModal" hidden aria-hidden="true">
+    <div class="product-modal-backdrop" data-cart-close></div>
+    <section class="cart-panel" role="dialog" aria-modal="true" aria-labelledby="cartTitle">
+      <button class="product-modal-close" type="button" aria-label="Close cart" data-cart-close>×</button>
+      <p class="eyebrow">YOUR SELECTION</p><h2 id="cartTitle">Shopping cart</h2>
+      <div id="cartItems"></div><div class="cart-total" id="cartTotal">Total: GHS 0.00</div>
+      <form id="checkoutForm" class="checkout-form">
+        <h3>Delivery details</h3>
+        <label>Full name<input name="name" maxlength="100" required autocomplete="name"></label>
+        <label>Contact number<input name="phone" maxlength="30" required autocomplete="tel"></label>
+        <label>Email (optional)<input name="email" type="email" maxlength="160" autocomplete="email"></label>
+        <label>Delivery address<textarea name="address" maxlength="500" required autocomplete="street-address"></textarea></label>
+        <label>Region / city<input name="region" maxlength="100" required autocomplete="address-level1"></label>
+        <p class="checkout-warning">This submits an order request only. Online payment is not enabled yet. Do not send money until an adult supervisor confirms the payment arrangements and final delivery cost.</p>
+        <button type="submit" id="placeOrder" class="cart-add">Submit order request</button>
+        <div id="checkoutStatus" class="checkout-status" role="status"></div>
+      </form>
+      <div class="tracking-box"><h3>Track an order</h3><form id="trackingForm"><label>Order reference<input name="reference" required placeholder="BDX-XXXXXXXXXX"></label><label>Contact number<input name="phone" required></label><button type="submit" class="secondary-button">Check status</button></form><div id="trackingStatus" class="checkout-status" role="status"></div></div>
     </section>
   </div>
   <script src="script.js"></script>
