@@ -63,7 +63,17 @@ filterButtons.forEach((button) => {
 productSearch?.addEventListener("input", updateCatalogue);
 
 
-// Keep every catalogue tile visual even if a remote image is unavailable.\ndocument.querySelectorAll(".product-image img").forEach((img) => {\n  img.addEventListener("error", () => {\n    const fallback = document.createElement("div");\n    fallback.className = "image-placeholder";\n    fallback.textContent = "Product image unavailable";\n    img.replaceWith(fallback);\n  }, { once: true });\n});\n\n// Load approved catalogue items from the BHADEX DROPS Worker.
+// Keep every catalogue tile visual even if a remote image is unavailable.
+document.querySelectorAll(".product-image img").forEach((img) => {
+  img.addEventListener("error", () => {
+    const fallback = document.createElement("div");
+    fallback.className = "image-placeholder";
+    fallback.textContent = "Product image unavailable";
+    img.replaceWith(fallback);
+  }, { once: true });
+});
+
+// Load approved catalogue items from the BHADEX DROPS Worker.
 const productGrid = document.getElementById("productGrid");
 const apiBase = "https://bhadex-drops.boatengsetorwu2.workers.dev";
 async function loadLiveProducts() {
@@ -82,7 +92,20 @@ async function loadLiveProducts() {
       const image = document.createElement("img");
       image.loading = "lazy";
       image.alt = String(product.title || "Product");
-      if (/^https:\/\//i.test(String(product.image_url || ""))) {\n        image.src = product.image_url;\n        image.addEventListener("error", () => {\n          const fallback = document.createElement("div");\n          fallback.className = "image-placeholder";\n          fallback.textContent = "Product image unavailable";\n          image.replaceWith(fallback);\n        }, { once: true });\n      } else {\n        const fallback = document.createElement("div");\n        fallback.className = "image-placeholder";\n        fallback.textContent = "Product image unavailable";\n        image.replaceWith(fallback);\n      }
+      if (/^https:\/\//i.test(String(product.image_url || ""))) {
+        image.src = product.image_url;
+        image.addEventListener("error", () => {
+          const fallback = document.createElement("div");
+          fallback.className = "image-placeholder";
+          fallback.textContent = "Product image unavailable";
+          image.replaceWith(fallback);
+        }, { once: true });
+      } else {
+        const fallback = document.createElement("div");
+        fallback.className = "image-placeholder";
+        fallback.textContent = "Product image unavailable";
+        image.replaceWith(fallback);
+      }
       const category = document.createElement("span");
       category.textContent = String(product.category || "DISCOVER").toUpperCase();
       imageWrap.append(image, category);
