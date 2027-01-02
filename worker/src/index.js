@@ -44,7 +44,7 @@ export default {
         if (name.length < 2 || phone.length < 7 || address.length < 8 || region.length < 2) {
           return json({ error: "Enter your name, a valid contact number, delivery address and region." }, 400);
         }
-        if (email && !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)) return json({ error: "Enter a valid email address or leave it blank." }, 400);
+        if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return json({ error: "Enter a valid email address or leave it blank." }, 400);
         if (!items.length || items.length > 10) return json({ error: "Your cart must contain between 1 and 10 product types." }, 400);
         await env.DB.prepare(`CREATE TABLE IF NOT EXISTS orders_v2 (
           id TEXT PRIMARY KEY, reference TEXT NOT NULL UNIQUE, customer_name TEXT NOT NULL,
