@@ -1,0 +1,152 @@
+export async function handleCatalogue(request, env, url) {
+  const path = url.pathname;
+  const read = path === "/api/admin/cj/search" || path === "/api/admin/products";
+  if ((read && request.method !== "GET") || (!read && request.method !== "POST")) {
+    return reply({ error: "Method not allowed" }, 405);
+  }
+  if (!env.CJ_ADMIN_SECRET || request.headers.get("authorization") !== "Bearer " + env.CJ_ADMIN_SECRET) {
+    return reply({ error: "Unauthorized" }, 401);
+  }
+  if (!env.DB) return reply({ error: "D1 database is not configured." }, 503);
+
+  try {
+    if (path === "/api/admin/cj/search") {
+      const keyword = (url.searchParams.get("keyword") || "").trim().slice(0, 100);
+      const page = Math.min(1000, Math.max(1, Number(url.searchParams.get("page") || 1)));
+      if (!keyword) return reply({ error: "Enter a search keyword." }, 400);
+      const token = await accessToken(env);
+      const endpoint = new URL("https://developers.cjdropshipping.com/api2.0/v1/product/listV2");
+      endpoint.searchParams.set("page", String(page));
+      endpoint.searchParams.set("size", "20");
+      endpoint.searchParams.set("keyWord", keyword);
+      const response = await fetch(endpoint, { headers: { "CJ-Access-Token": token } });
+      const payload = await response.json();
+      if (!response.ok || ![0, 200].includes(Number(payload.code))) {
+        return reply({ ok: false, error: "CJ catalogue search failed.", cjCode: payload.code || null }, 502);
+      }
+      const data = payload.data || {};
+      const items = data.content || data.list || [];
+      return reply({
+        ok: true,
+        page,
+        total: data.totalRecords || data.total || null,
+        products: items.map(item => ({
+          supplierProductId: String(item.pid || item.productId || item.id || ""),
+          title: String(item.nameEn || item.productNameEn || item.productName || item.title || "CJ product"),
+          description: String(item.description || ""),
+          imageUrl: String(item.bigImage || item.productImage || item.image || ""),
+          sku: String(item.sku || item.productSku || ""),
+          supplierPrice: item.sellPrice || item.totalPrice || item.price || null
+        }))
+      });
+    }
+
+    if (path === "/api/admin/products" && request.method === "GET") {
+      const result = await env.DB.prepare("SELECT * FROM products ORDER BY created_at DESC LIMIT 200").all();
+      return reply({ ok: true, products: result.results || [] });
+    }
+
+    const body = await request.json();
+    if (path === "/api/admin/products/import") {
+      const supplierId = String(body.supplierProductId || "").trim().slice(0, 200);
+      const title = String(body.title || "").trim().slice(0, 200);
+      const category = String(body.category || "").trim().toLowerCase();
+      const imageUrl = String(body.imageUrl || "").trim();
+      const description = String(body.description || "").trim().slice(0, 2000);
+      const priceMinor = Number(body.priceMinor);
+      if (!supplierId || !title || !["tech", "fashion", "home", "beauty"].includes(category)) {
+        return reply({ error: "Supplier ID, title and valid category are required." }, 400);
+      }
+      if (!Number.isSafeInteger(priceMinor) || priceMinor <= 0) {
+        return reply({ error: "Set a selling price in pesewas (GHS × 100)." }, 400);
+      }
+      if (!/^https:\/\//i.test(imageUrl)) return reply({ error: "A secure HTTPS image URL is required." }, 400);
+      const id = crypto.randomUUID();
+      await env.DB.prepare("INSERT INTO products (id,title,description,category,price_minor,currency,supplier_product_id,image_url,stock_status,is_published) VALUES (?,?,?,?,?,'GHS',?,?,'unverified',0)")
+        .bind(id, title, description, category, priceMinor, supplierId, imageUrl).run();
+      return reply({ ok: true, imported: true, published: false, id, message: "Saved as an unpublished draft. Verify stock, supplier cost and Ghana delivery before publishing." }, 201);
+    }
+
+    if (path === "/api/admin/products/publish") {
+      const id = String(body.id || "").trim();
+      const publish = body.publish === true;
+      if (!id) return reply({ error: "Product ID is required." }, 400);
+      const product = await env.DB.prepare("SELECT id,price_minor,image_url,supplier_product_id FROM products WHERE id = ?").bind(id).first();
+      if (!product) return reply({ error: "Product not found." }, 404);
+      if (publish && (!product.price_minor || !String(product.image_url || "").startsWith("https://") || !product.supplier_product_id)) {
+        return reply({ error: "A price, secure image and supplier reference are required." }, 409);
+      }
+      await env.DB.prepare("UPDATE products SET is_published = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?").bind(publish ? 1 : 0, id).run();
+      return reply({ ok: true, id, published: publish });
+    }
+
+    if (path === "/api/admin/products/delete") {
+      const id = String(body.id || "").trim();
+      if (!id) return reply({ error: "Product ID is required." }, 400);
+      await env.DB.prepare("DELETE FROM products WHERE id = ? AND is_published = 0").bind(id).run();
+      return reply({ ok: true, message: "Unpublished draft deleted if it existed." });
+    }
+    return reply({ error: "Not found" }, 404);
+  } catch (error) {
+    return reply({ error: "Catalogue operation failed.", detail: String(error && error.message || "Unknown error").slice(0, 160) }, 502);
+  }
+}
+
+async function accessToken(env) {
+  if (!env.CJ_TOKEN_ENCRYPTION_KEY) throw new Error("CJ token encryption is not configured.");
+  const row = await env.DB.prepare("SELECT encrypted_tokens,access_token_expiry FROM cj_tokens WHERE id=1").first();
+  if (!row) throw new Error("Connect CJ before searching.");
+  let tokens = await decrypt(row.encrypted_tokens, env.CJ_TOKEN_ENCRYPTION_KEY);
+  const expiry = row.access_token_expiry ? Date.parse(row.access_token_expiry) : 0;
+  if (!tokens.accessToken || (expiry && expiry < Date.now() + 300000)) {
+    const refresh = await fetch("https://developers.cjdropshipping.com/api2.0/v1/authentication/refreshAccessToken", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ refreshToken: tokens.refreshToken })
+    });
+    const result = await refresh.json();
+    if (!refresh.ok || ![0, 200].includes(Number(result.code)) || !result.data || !result.data.accessToken || !result.data.refreshToken) {
+      throw new Error("CJ token refresh failed; reconnect CJ.");
+    }
+    tokens = result.data;
+    const encrypted = await encrypt(tokens, env.CJ_TOKEN_ENCRYPTION_KEY);
+    await env.DB.prepare("UPDATE cj_tokens SET encrypted_tokens=?,access_token_expiry=?,refresh_token_expiry=?,updated_at=CURRENT_TIMESTAMP WHERE id=1")
+      .bind(encrypted, tokens.accessTokenExpiryDate || null, tokens.refreshTokenExpiryDate || null).run();
+  }
+  return tokens.accessToken;
+}
+
+async function encrypt(value, secret) {
+  const key = await crypto.subtle.importKey("raw", fromHex(secret), "AES-GCM", false, ["encrypt"]);
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const data = new TextEncoder().encode(JSON.stringify(value));
+  const encrypted = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, data);
+  return "v1:" + toHex(iv) + ":" + toHex(new Uint8Array(encrypted));
+}
+
+async function decrypt(value, secret) {
+  const parts = String(value || "").split(":");
+  if (parts.length !== 3 || parts[0] !== "v1") throw new Error("Stored CJ token format is invalid.");
+  const key = await crypto.subtle.importKey("raw", fromHex(secret), "AES-GCM", false, ["decrypt"]);
+  const plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv: fromHex(parts[1]) }, key, fromHex(parts[2]));
+  return JSON.parse(new TextDecoder().decode(plain));
+}
+
+function fromHex(value) {
+  return new Uint8Array(value.match(/.{2}/g).map(part => parseInt(part, 16)));
+}
+function toHex(bytes) {
+  return Array.from(bytes, byte => byte.toString(16).padStart(2, "0")).join("");
+}
+function reply(data, status = 200) {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: {
+      "content-type": "application/json; charset=utf-8",
+      "cache-control": "no-store",
+      "access-control-allow-origin": "https://bhadex-drops-store.pages.dev",
+      "access-control-allow-methods": "GET,POST,OPTIONS",
+      "access-control-allow-headers": "Content-Type,Authorization"
+    }
+  });
+}
