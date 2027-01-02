@@ -25,7 +25,9 @@ export async function handleCatalogue(request, env, url) {
         return reply({ ok: false, error: "CJ catalogue search failed.", cjCode: payload.code || null }, 502);
       }
       const data = payload.data || {};
-      const items = data.content || data.list || [];
+      const groups = Array.isArray(data.content) ? data.content : [];
+      const nestedItems = groups.flatMap(group => Array.isArray(group.productList) ? group.productList : []);
+      const items = nestedItems.length ? nestedItems : (Array.isArray(data.list) ? data.list : []);
       return reply({
         ok: true,
         page,
