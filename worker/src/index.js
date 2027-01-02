@@ -10,34 +10,103 @@ export default {
       return json({ products: [], message: "The catalogue is being prepared." });
     }
 
-    if (url.pathname === "/api/cj/test" || url.pathname === "/api/cj/connect") {
-      if (request.method !== "POST") {
+    const cjRoute = ["/api/cj/test", "/api/cj/connect", "/api/cj/status", "/api/cj/refresh"].includes(url.pathname);
+    if (cjRoute) {
+      const isStatus = url.pathname === "/api/cj/status";
+      if ((isStatus && request.method !== "GET") || (!isStatus && request.method !== "POST")) {
         return json({ error: "Method not allowed" }, 405);
       }
 
-      const adminSecret = env.CJ_ADMIN_SECRET;
-      if (!adminSecret) {
+      if (!env.CJ_ADMIN_SECRET) {
         return json({ error: "CJ administration is not configured." }, 503);
       }
-
-      const suppliedSecret = request.headers.get("authorization") || "";
-      if (suppliedSecret !== `Bearer ${adminSecret}`) {
+      if ((request.headers.get("authorization") || "") !== `Bearer ${env.CJ_ADMIN_SECRET}`) {
         return json({ error: "Unauthorized" }, 401);
       }
 
-      if (!env.CJ_API_KEY) {
-        return json({ error: "CJ API key is not configured." }, 503);
-      }
-
-      const isConnect = url.pathname === "/api/cj/connect";
-      if (isConnect && !env.DB) {
-        return json({ error: "D1 database binding is not configured." }, 503);
-      }
-      if (isConnect && !env.CJ_TOKEN_ENCRYPTION_KEY) {
+      if (!env.DB) return json({ error: "D1 database binding is not configured." }, 503);
+      if (!env.CJ_TOKEN_ENCRYPTION_KEY) {
         return json({ error: "Token encryption is not configured." }, 503);
       }
 
       try {
+        if (isStatus) {
+          const row = await env.DB.prepare(
+            "SELECT access_token_expiry, refresh_token_expiry, updated_at FROM cj_tokens WHERE id = 1"
+          ).first();
+          return json({
+            ok: true,
+            connected: Boolean(row),
+            accessTokenExpiryDate: row?.access_token_expiry || null,
+            refreshTokenExpiryDate: row?.refresh_token_expiry || null,
+            updatedAt: row?.updated_at || null
+          });
+        }
+
+        if (url.pathname === "/api/cj/refresh") {
+          const row = await env.DB.prepare(
+            "SELECT encrypted_tokens, access_token_expiry, refresh_token_expiry FROM cj_tokens WHERE id = 1"
+          ).first();
+          if (!row) return json({ error: "CJ has not been connected yet." }, 409);
+
+          const stored = await decryptTokenData(row.encrypted_tokens, env.CJ_TOKEN_ENCRYPTION_KEY);
+          if (!stored.refreshToken) return json({ error: "Stored refresh token is missing." }, 409);
+
+          const cjResponse = await fetch(
+            "https://developers.cjdropshipping.com/api2.0/v1/authentication/refreshAccessToken",
+            {
+              method: "POST",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify({ refreshToken: stored.refreshToken })
+            }
+          );
+          const result = await cjResponse.json();
+          const code = Number(result?.code);
+          const tokenData = result?.data;
+
+          if (!cjResponse.ok || ![0, 200].includes(code) || !tokenData?.accessToken || !tokenData?.refreshToken) {
+            return json({
+              ok: false,
+              provider: "CJdropshipping",
+              refreshed: false,
+              error: "CJ token refresh was not successful. Reconnect CJ if the refresh token has expired.",
+              cjCode: Number.isFinite(code) ? code : null
+            }, 502);
+          }
+
+          const encryptedTokens = await encryptTokenData({
+            accessToken: tokenData.accessToken,
+            refreshToken: tokenData.refreshToken
+          }, env.CJ_TOKEN_ENCRYPTION_KEY);
+
+          await env.DB.prepare(`
+            UPDATE cj_tokens
+            SET encrypted_tokens = ?,
+                access_token_expiry = ?,
+                refresh_token_expiry = ?,
+                updated_at = CURRENT_TIMESTAMP
+            WHERE id = 1
+          `).bind(
+            encryptedTokens,
+            tokenData.accessTokenExpiryDate || null,
+            tokenData.refreshTokenExpiryDate || null
+          ).run();
+
+          return json({
+            ok: true,
+            provider: "CJdropshipping",
+            refreshed: true,
+            accessTokenExpiryDate: tokenData.accessTokenExpiryDate || null,
+            refreshTokenExpiryDate: tokenData.refreshTokenExpiryDate || null,
+            message: "CJ tokens were refreshed and encrypted storage was updated."
+          });
+        }
+
+        if (!env.CJ_API_KEY) {
+          return json({ error: "CJ API key is not configured." }, 503);
+        }
+
+        const isConnect = url.pathname === "/api/cj/connect";
         const cjResponse = await fetch(
           "https://developers.cjdropshipping.com/api2.0/v1/authentication/getAccessToken",
           {
@@ -62,13 +131,10 @@ export default {
         }
 
         if (isConnect) {
-          const encryptedTokens = await encryptTokenData(
-            {
-              accessToken: tokenData.accessToken,
-              refreshToken: tokenData.refreshToken
-            },
-            env.CJ_TOKEN_ENCRYPTION_KEY
-          );
+          const encryptedTokens = await encryptTokenData({
+            accessToken: tokenData.accessToken,
+            refreshToken: tokenData.refreshToken
+          }, env.CJ_TOKEN_ENCRYPTION_KEY);
 
           await env.DB.prepare(`
             INSERT INTO cj_tokens (
@@ -107,7 +173,7 @@ export default {
         return json({
           ok: false,
           provider: "CJdropshipping",
-          error: "CJ connection or secure token storage failed."
+          error: "CJ request or secure token storage failed."
         }, 502);
       }
     }
@@ -117,19 +183,7 @@ export default {
 };
 
 async function encryptTokenData(tokenData, secretHex) {
-  if (!/^[0-9a-fA-F]{64}$/.test(secretHex)) {
-    throw new Error("CJ_TOKEN_ENCRYPTION_KEY must be 64 hexadecimal characters.");
-  }
-
-  const keyBytes = new Uint8Array(secretHex.match(/.{2}/g).map(byte => parseInt(byte, 16)));
-  const key = await crypto.subtle.importKey(
-    "raw",
-    keyBytes,
-    { name: "AES-GCM" },
-    false,
-    ["encrypt"]
-  );
-
+  const key = await importEncryptionKey(secretHex, ["encrypt"]);
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const plaintext = new TextEncoder().encode(JSON.stringify(tokenData));
   const ciphertext = await crypto.subtle.encrypt(
@@ -137,8 +191,33 @@ async function encryptTokenData(tokenData, secretHex) {
     key,
     plaintext
   );
-
   return `v1:${toHex(iv)}:${toHex(new Uint8Array(ciphertext))}`;
+}
+
+async function decryptTokenData(encrypted, secretHex) {
+  const parts = String(encrypted || "").split(":");
+  if (parts.length !== 3 || parts[0] !== "v1" || !/^[0-9a-f]{24}$/i.test(parts[1]) || !/^(?:[0-9a-f]{2})+$/i.test(parts[2])) {
+    throw new Error("Stored CJ token format is invalid.");
+  }
+  const key = await importEncryptionKey(secretHex, ["decrypt"]);
+  const plaintext = await crypto.subtle.decrypt(
+    { name: "AES-GCM", iv: fromHex(parts[1]) },
+    key,
+    fromHex(parts[2])
+  );
+  return JSON.parse(new TextDecoder().decode(plaintext));
+}
+
+async function importEncryptionKey(secretHex, usages) {
+  if (!/^[0-9a-fA-F]{64}$/.test(secretHex || "")) {
+    throw new Error("CJ_TOKEN_ENCRYPTION_KEY must be 64 hexadecimal characters.");
+  }
+  const keyBytes = fromHex(secretHex);
+  return crypto.subtle.importKey("raw", keyBytes, { name: "AES-GCM" }, false, usages);
+}
+
+function fromHex(hex) {
+  return new Uint8Array(hex.match(/.{2}/g).map(byte => parseInt(byte, 16)));
 }
 
 function toHex(bytes) {
