@@ -109,6 +109,21 @@
     <p>YOUR WORLD. ONE DESTINATION.</p>
     <div class="footer-bottom"><span>© 2026 BHADEX DROPS</span><a href="#home">BACK TO TOP ↑</a><span>MADE FOR DISCOVERY</span></div>
   </footer>
+
+  <div class="product-modal" id="productModal" hidden aria-hidden="true">
+    <div class="product-modal-backdrop" data-modal-close></div>
+    <section class="product-modal-panel" role="dialog" aria-modal="true" aria-labelledby="productModalTitle">
+      <button class="product-modal-close" type="button" aria-label="Close product details" data-modal-close>×</button>
+      <div class="product-modal-image" id="productModalImage"></div>
+      <div class="product-modal-copy">
+        <p class="eyebrow">BHADEX DROPS PRODUCT</p>
+        <h2 id="productModalTitle">Product details</h2>
+        <p id="productModalDescription"></p>
+        <strong id="productModalPrice"></strong>
+        <p class="product-modal-note" id="productModalNote">Product details only. Ordering and checkout are not available yet.</p>
+      </div>
+    </section>
+  </div>
   <script src="script.js"></script>
 </body>
 </html>
